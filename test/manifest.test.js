@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { DEVICE_BLUEPRINTS, SCENE_TRIGGER_KEYS } from '../src/devices/index.js';
+import { TRIGGERS } from '../src/devices/vehicle.js';
 import { SCENE_ACTIONS } from '../src/scenes.js';
 import { WIDGETS } from '../src/widgets.js';
 import { DEFAULT_CONFIG } from '../src/config.js';
@@ -30,7 +30,8 @@ const allFields = [
 ];
 
 // Actions registered outside the blueprints (see index.js).
-const REGISTRY_LEVEL_ACTIONS = ['identify'];
+const REGISTRY_LEVEL_ACTIONS = ['test_connection'];
+const SCENE_TRIGGER_KEYS = Object.values(TRIGGERS);
 
 // Manifest fields older Gladys releases reject as unknown, with the first
 // release accepting them. The store validator refuses a manifest whose
@@ -58,10 +59,7 @@ function isAtLeast(version, required) {
 }
 
 test('every manifest action has a registered handler', () => {
-  const handled = new Set([
-    ...DEVICE_BLUEPRINTS.flatMap((bp) => Object.keys(bp.actions ?? {})),
-    ...REGISTRY_LEVEL_ACTIONS,
-  ]);
+  const handled = new Set(REGISTRY_LEVEL_ACTIONS);
   for (const action of manifest.actions ?? []) {
     assert.ok(handled.has(action.key), `manifest action "${action.key}" has no handler`);
   }
@@ -169,6 +167,23 @@ test('dynamic selects declare a source and no static options', () => {
       `field "${field.key}": declaring source and options together rejects the manifest`,
     );
   }
+});
+
+test('the integration is cloud only and every text is in 4 languages', () => {
+  assert.deepEqual(manifest.transports, ['cloud']);
+  const missing = [];
+  (function walk(node, path) {
+    if (node && typeof node === 'object') {
+      if ('en' in node && typeof node.en === 'string') {
+        for (const lang of ['fr', 'de', 'es']) {
+          if (!node[lang]) missing.push(`${path}.${lang}`);
+        }
+      } else {
+        for (const [key, value] of Object.entries(node)) walk(value, `${path}.${key}`);
+      }
+    }
+  })(manifest, 'manifest');
+  assert.deepEqual(missing, []);
 });
 
 test('the manifest version is the package version, and the image is tagged with it', () => {
