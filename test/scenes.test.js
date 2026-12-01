@@ -2,92 +2,95 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { DEVICE_BLUEPRINTS } from '../src/devices/index.js';
-import { MOTION_DETECTED_TRIGGER, motionSensor } from '../src/devices/motionSensor.js';
+import { buildDevice, TRIGGERS } from '../src/devices/vehicle.js';
 import { SCENE_ACTIONS } from '../src/scenes.js';
-import { normalizeConfig } from '../src/config.js';
+import { STATUS, VIN, config, fakeFleet } from './helpers.js';
 
 const manifest = JSON.parse(
   await readFile(new URL('../gladys-assistant-integration.json', import.meta.url), 'utf8'),
 );
-const config = normalizeConfig();
-
-const declarationOf = (list, key) => manifest[list].find((entry) => entry.key === key);
 const keysOf = (list) => (list ?? []).map((entry) => entry.key);
-const deviceIdOf = (gladys, key) =>
-  DEVICE_BLUEPRINTS.find((bp) => bp.key === key).deviceExternalId(gladys);
+const declaration = (list, key) => manifest[list].find((entry) => entry.key === key);
 
-// Let the async interval callback run to completion.
-const flush = () => new Promise((resolve) => setImmediate(resolve));
+const deviceId = (gladys) =>
+  buildDevice(gladys, { vin: VIN, name: 'My Born', model: 'Born' }).external_id;
 
-test('the motion sensor fires one motion_detected event per detection, none on the clear', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+test('control_vehicle runs the chosen command and returns declared outputs', async () => {
   const gladys = createFakeGladys();
-  const stopPush = motionSensor.startPush(gladys, config);
-  try {
-    t.mock.timers.tick(60_000);
-    await flush();
-    assert.equal(gladys.fake.sceneEvents.length, 1, 'one detection, one event');
-    assert.equal(gladys.fake.sceneEvents[0].key, MOTION_DETECTED_TRIGGER);
-    assert.equal(gladys.fake.states.at(-1).state, 1, 'the state is still published');
+  const { fleet, cloud } = fakeFleet();
+  const outputs = await SCENE_ACTIONS.control_vehicle(gladys, {
+    fields: { vehicle: deviceId(gladys), action: 'start_climatisation' },
+    config,
+    fleet,
+  });
+  assert.deepEqual(outputs, { sent: true });
+  assert.deepEqual(cloud.calls, [['startClimatisation', VIN]]);
+  const declared = keysOf(declaration('scene_actions', 'control_vehicle').outputs);
+  for (const key of Object.keys(outputs)) assert.ok(declared.includes(key));
+});
 
-    t.mock.timers.tick(10_000);
-    await flush();
-    assert.equal(gladys.fake.states.at(-1).state, 0, 'the detection is cleared');
-    assert.equal(gladys.fake.sceneEvents.length, 1, 'the clear fires no event');
-  } finally {
-    stopPush();
+test('control_vehicle offers exactly the commands it handles', async () => {
+  const options = declaration('scene_actions', 'control_vehicle')
+    .fields.find((f) => f.key === 'action')
+    .options.map((o) => o.value);
+  const gladys = createFakeGladys();
+  const { fleet } = fakeFleet();
+  for (const action of options) {
+    await SCENE_ACTIONS.control_vehicle(gladys, {
+      fields: { vehicle: deviceId(gladys), action },
+      config,
+      fleet,
+    });
   }
 });
 
-test('motion_detected data only carries keys the trigger declares', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+test('control_vehicle fails on an unknown vehicle or action', async () => {
   const gladys = createFakeGladys();
-  const stopPush = motionSensor.startPush(gladys, config);
-  try {
-    t.mock.timers.tick(60_000);
-    await flush();
-  } finally {
-    stopPush();
-  }
-  const [{ data }] = gladys.fake.sceneEvents;
-  const trigger = declarationOf('scene_triggers', MOTION_DETECTED_TRIGGER);
-  // The core keeps the `fields` keys (filters) and the `variables` keys
-  // (exposed to the scene): any other key would be silently dropped.
-  const declared = [...keysOf(trigger.fields), ...keysOf(trigger.variables)];
-  for (const [key, value] of Object.entries(data)) {
-    assert.ok(declared.includes(key), `data.${key} is not declared, the core would drop it`);
-    assert.ok(value === null || typeof value !== 'object', `data.${key} must be a primitive`);
-  }
-  // A `"source": "devices"` filter stores a device external_id.
-  assert.equal(data.device, deviceIdOf(gladys, 'motion-sensor'));
-  const targets = trigger.fields.find((field) => field.key === 'target').options;
-  assert.ok(
-    targets.some((option) => option.value === data.target),
-    `data.target "${data.target}" must be one of the filter options`,
+  const { fleet } = fakeFleet();
+  await assert.rejects(
+    SCENE_ACTIONS.control_vehicle(gladys, {
+      fields: { vehicle: 'nope', action: 'start_charging' },
+      config,
+      fleet,
+    }),
+    /Unknown vehicle/,
+  );
+  await assert.rejects(
+    SCENE_ACTIONS.control_vehicle(gladys, {
+      fields: { vehicle: deviceId(gladys), action: 'fly' },
+      config,
+      fleet,
+    }),
+    /Unknown action/,
   );
 });
 
-test('identify_device signals the chosen device and returns the declared outputs', async () => {
+test('refresh_vehicles reads the cloud and reports the vehicle count', async () => {
   const gladys = createFakeGladys();
-  const outputs = await SCENE_ACTIONS.identify_device(gladys, {
-    fields: { device: deviceIdOf(gladys, 'light') },
-    config,
+  const { fleet } = fakeFleet();
+  assert.deepEqual(await SCENE_ACTIONS.refresh_vehicles(gladys, { config, fleet }), {
+    vehicles: 1,
   });
-  assert.deepEqual(outputs, { signalled: true });
-  const declared = keysOf(declarationOf('scene_actions', 'identify_device').outputs);
-  for (const key of Object.keys(outputs)) {
-    assert.ok(declared.includes(key), `output "${key}" is not declared, the core would drop it`);
-  }
+  assert.equal(gladys.fake.lastState(`${deviceId(gladys)}:battery-level`), STATUS.batteryLevel);
 });
 
-test('identify_device reports a device that cannot signal itself through its output', async () => {
-  // Not a failure: a scene action is never a condition, the scene author
-  // gates the following actions on the output instead.
+test('scene event data only carries keys the trigger declares', async () => {
   const gladys = createFakeGladys();
-  const outputs = await SCENE_ACTIONS.identify_device(gladys, {
-    fields: { device: deviceIdOf(gladys, 'weather-station') },
-    config,
-  });
-  assert.deepEqual(outputs, { signalled: false });
+  const { fleet } = fakeFleet([
+    { ...STATUS, batteryLevel: 21 },
+    { ...STATUS, batteryLevel: 20, plugged: true },
+  ]);
+  await fleet.refresh(gladys, config);
+  await fleet.refresh(gladys, config);
+  const fired = new Set(gladys.fake.sceneEvents.map((e) => e.key));
+  assert.deepEqual([...fired].sort(), [TRIGGERS.CHARGER_CONNECTED, TRIGGERS.LOW_BATTERY].sort());
+  for (const { key, data } of gladys.fake.sceneEvents) {
+    const trigger = declaration('scene_triggers', key);
+    const declared = [...keysOf(trigger.fields), ...keysOf(trigger.variables)];
+    for (const [name, value] of Object.entries(data)) {
+      assert.ok(declared.includes(name), `${key}: data.${name} is not declared`);
+      assert.ok(typeof value !== 'object', `${key}: data.${name} must be a primitive`);
+    }
+    assert.equal(data.device, deviceId(gladys));
+  }
 });

@@ -13,5 +13,16 @@ the notes of the version's GitHub Release.
 ### Added
 
 - First version of the SEAT / CUPRA integration, created from the Gladys JavaScript template.
+- Vehicles of a My SEAT / My CUPRA account found as Gladys devices: battery level, range, charger, charge and climatisation switches, indoor temperature, odometer, lock and door state.
+- Scene triggers (charge finished, battery low, charger connected), scene actions (control a vehicle, refresh) and a "Vehicle status" dashboard widget.
+- Documentation and manifest texts in English, French, German and Spanish.
+
+### Changed
+
+- The SDK `@gladysassistant/integration-sdk` is already at its latest version (0.16.1).
+
+### Removed
+
+- The demonstration devices, weather example and demo scene entries of the template.
 
 [Unreleased]: https://github.com/gboulvin/gladys-seat-cupra/commits/main
