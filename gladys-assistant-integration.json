@@ -8,8 +8,8 @@
     "de": "Überwachen und steuern Sie Ihr SEAT oder CUPRA Elektroauto (Born, Tavascan)",
     "es": "Controla tu SEAT o CUPRA eléctrico: batería, carga y clima (Born, Tavascan)"
   },
-  "version": "1.0.0",
-  "docker_image": "ghcr.io/gboulvin/gladys-seat-cupra:1.0.0",
+  "version": "1.1.0",
+  "docker_image": "ghcr.io/gboulvin/gladys-seat-cupra:1.1.0",
   "gladys_version": ">=5.1.0",
   "cover_image": "https://raw.githubusercontent.com/gboulvin/gladys-seat-cupra/main/cover.png",
   "categories": ["vehicles"],
