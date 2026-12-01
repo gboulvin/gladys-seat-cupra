@@ -65,7 +65,7 @@
     },
     {
       "key": "username",
-      "type": "text",
+      "type": "string",
       "label": {
         "en": "E-mail",
         "fr": "E-mail",

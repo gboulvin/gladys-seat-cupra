@@ -25,4 +25,8 @@ the notes of the version's GitHub Release.
 
 - The demonstration devices, weather example and demo scene entries of the template.
 
+### Fixed
+
+- The `username` setting now uses the `string` field type, so the manifest passes the store admission checks.
+
 [Unreleased]: https://github.com/gboulvin/gladys-seat-cupra/commits/main
